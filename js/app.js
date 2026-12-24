@@ -10,8 +10,8 @@ const signed = v => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '±0');
 /* ---------- 保存 ---------- */
 const KEY = 'mytenki:v1', CACHE = 'mytenki:data';
 const DEF = {
-  layout: 'side', big: false, feel: false, gapTh: 7, ydayTh: 5, rainTh: 50, sens: 'mid',
-  show: { sky: 1, temp: 1, gap: 1, yday: 1, press: 1, wind: 0, heat: 1, uv: 1, ice: 1, pollen: 0, log: 0 },
+  layout: 'side', big: false, feel: false, gapTh: 7, ydayTh: 5, rainTh: 50, sens: 'mid', kafunMin: 1, kinds: { sugi: 1, kaba: 1, ine: 0, kiku: 0 },
+  show: { sky: 1, temp: 1, gap: 1, yday: 1, press: 1, wind: 0, heat: 1, uv: 1, ice: 1, kafun: 1, log: 0 },
 };
 const newSet = (name = '通勤') => ({ id: uid(), name, places: [null, null], go: [450, 495], noon: 720, ret: true, back: [1035, 1080], nights: 0 });
 let S = { sets: [], cur: null, cfg: structuredClone(DEF), log: {} };
@@ -20,7 +20,7 @@ function adopt(o) {
   const okTime = a => Array.isArray(a) && a.length === 2 && a.every(Number.isFinite);
   const sets = o.sets.filter(s => s?.places?.[0] && Number.isFinite(s.places[0].lat) && okTime(s.go) && okTime(s.back));
   S = { sets, cur: sets.some(s => s.id === o.cur) ? o.cur : sets[0]?.id ?? null,
-    cfg: { ...structuredClone(DEF), ...o.cfg, show: { ...DEF.show, ...o.cfg?.show } }, log: o.log && typeof o.log === 'object' ? o.log : {} };
+    cfg: { ...structuredClone(DEF), ...o.cfg, show: { ...DEF.show, ...o.cfg?.show }, kinds: { ...DEF.kinds, ...o.cfg?.kinds } }, log: o.log && typeof o.log === 'object' ? o.log : {} };
   if (!L.PRESS_STEPS[S.cfg.sens]) S.cfg.sens = 'mid';
   return true;
 }
@@ -97,7 +97,7 @@ function draw() {
   else {
     h += `<ul class="say">${A.msgs.map((m, i) => `<li class="${m.k}${i === 0 ? ' lead' : ''}">${esc(m.text)}</li>`).join('')}</ul>`;
     if (!A.complete) h += '<div class="note">帰りの日の予報は、まだ一部しか出ていません。</div>';
-    h += `<div class="wide"><div>${road(set, A, two)}</div><div>${gapBox(A, set)}${ydayBox(A)}${pressBox(A)}${windBox(A)}${seasonBox(A)}${pollenBox()}${logBox(A)}${addBox()}</div></div>`;
+    h += `<div class="wide"><div>${road(set, A, two)}</div><div>${gapBox(A, set)}${ydayBox(A)}${pressBox(A)}${windBox(A)}${seasonBox(A)}${pollenBox(A, set)}${logBox(A)}${addBox()}</div></div>`;
   }
   if (wx) h += `<footer><p>${busy ? '新しい予報を読みこんでいます' : `${stamp(wx.at)}に読みこんだ予報`} <button class="link" data-a="reload">更新する</button></p>
     <p>天気のデータ：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>（CC BY 4.0）を加工して表示。場所の検索：<a href="https://maps.gsi.go.jp/" target="_blank" rel="noopener">国土地理院</a>、Open-Meteo。</p>
@@ -202,7 +202,23 @@ function seasonBox(A) {
   if (!r.length) return '';
   return `<section class="b"><h2>季節の注意</h2><dl class="kv">${r.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>${s.heat && A.heat?.name ? '<p class="fine">暑さ指数は気温・湿度・日ざし・風からの推定です。</p>' : ''}</section>`;
 }
-const pollenBox = () => (S.cfg.show.pollen ? `<section class="b"><h2>花粉</h2><p class="why">花粉の予報はウェザーニュースのページで見られます。</p><a class="out" href="https://weathernews.jp/pollen/" target="_blank" rel="noopener">花粉の予報を開く</a></section>` : '');
+function pollenBox(A, set) {
+  const p = A.pollen; if (!p) return '';
+  const where = set.places[1] ? `${places(set)[p.loc].label}のあたり。` : '';
+  return `<section class="b"><h2>花粉</h2><p class="big ${p.lv >= 3 ? 'hot' : ''}">${L.POLLEN_NAME[p.lv]}</p>
+    <p class="why">${esc(where)}${p.names.join('・')}の時期${p.why.length ? `。${p.why.join('、')}` : ''}<br>${L.POLLEN_TIP[p.lv]}</p>
+    <p class="fine">時期と天気から出したこのアプリのめやすで、飛んでいる量の予報ではありません。<a href="https://weathernews.jp/pollen/" target="_blank" rel="noopener">花粉の予報を見る</a></p></section>`;
+}
+// 設定に出す「次はいつごろ」の説明
+function pollenWhen() {
+  const set = cur(), reg = set && L.region(set.places[0]);
+  if (!set) return '';
+  if (!reg) return 'いつもの場所の地域は、花粉のめやすの対象外です。';
+  const list = Object.entries(L.POLLEN).filter(([k, v]) => S.cfg.kinds[k] && v.season[reg]);
+  if (!list.length) return 'この地域で気にする花粉が選ばれていません。';
+  const md = x => `${+x.slice(0, 2)}月${+x.slice(3) <= 10 ? '上旬' : +x.slice(3) <= 20 ? '中旬' : '下旬'}`;
+  return `${esc(set.places[0].label)}の地域では、${list.map(([, v]) => `${v.name}が${md(v.season[reg][0])}〜${md(v.season[reg][3])}`).join('、')}ごろ。`;
+}
 const FEEL = ['平気', 'すこし', 'しんどい'];
 function logBox(A) {
   if (!S.cfg.show.log || sample) return '';
@@ -214,7 +230,7 @@ function logBox(A) {
     <p class="why">${t}</p><p class="fine">記録はこの端末の中だけに残ります。見えるのは傾向で、原因とはかぎりません。${Object.keys(S.log).length ? ' <button class="link" data-a="logs">記録を見る</button>' : ''}</p></section>`;
 }
 const ITEMS = {
-  wind: '移動中の雨と風', log: 'しんどかった記録', pollen: '花粉', gap: '自分の気温差', yday: '前日との気温差', press: '気圧',
+  wind: '移動中の雨と風', log: 'しんどかった記録', kafun: '花粉', gap: '自分の気温差', yday: '前日との気温差', press: '気圧',
 };
 function addBox() {
   const off = Object.keys(ITEMS).filter(k => !S.cfg.show[k] && !(sample && k === 'log'));
@@ -253,7 +269,7 @@ function settingsV() {
     ${opt('press', '気圧の下がり方', '頭痛などのめやすに', `<p class="lab">自分の敏感さ</p>${seg('sens', [['low', 'にぶめ'], ['mid', 'ふつう'], ['high', '敏感']], c.sens)}<p class="fine">12時間で${L.PRESS_STEPS[c.sens][0]}hPa下がると知らせます。</p>`)}
     ${opt('wind', '移動中の雨と風')}
     ${opt('log', 'しんどかった記録', '毎日ひと押し。気圧と気温差のどちらに弱いか比べます')}
-    ${opt('pollen', '花粉', 'ウェザーニュースのページへのリンク')}
+    ${opt('kafun', '花粉', '必要な日だけ出ます', `<p class="lab">どのくらいから出すか</p>${seg('kafunMin', [[1, 'すべて'], [2, '中以上'], [3, '多い日']], c.kafunMin)}<p class="lab">気にする花粉</p>${Object.entries(L.POLLEN).map(([k, v]) => `<label class="sw"><span>${v.name}${k === 'kaba' ? '<small>北海道だけ</small>' : ''}</span><input type="checkbox" role="switch" data-c="kind" data-k="${k}" ${c.kinds[k] ? 'checked' : ''}></label>`).join('')}<p class="fine">${pollenWhen()}</p>`)}
     <h3>季節の注意（あてはまる日だけ出ます）</h3>
     ${opt('heat', '熱中症')}${opt('uv', '紫外線')}${opt('ice', '路面の凍結')}
     <h3>見せ方</h3><div class="more"><p class="lab">2か所の見せ方</p>${seg('layout', [['side', '横に並べる'], ['tab', '切り替える']], c.layout)}</div>
@@ -383,6 +399,7 @@ document.addEventListener('change', async e => {
     case 'nights': draft.nights = +t.value; break;
     case 'ret': draft.ret = t.checked; drawSheet(); break;
     case 'show': S.cfg.show[k] = t.checked ? 1 : 0; save(); drawSheet(); draw(); break;
+    case 'kind': S.cfg.kinds[k] = t.checked ? 1 : 0; save(); drawSheet(); draw(); break;
     case 'feel': S.cfg.feel = t.checked; save(); draw(); break;
     case 'import': try { if (!adopt(JSON.parse(await t.files[0].text()))) throw 0; sample = null; save(); dlg.close(); toast('控えから戻しました'); if (S.cur) load(); else draw(); } catch { toast('このファイルは読めませんでした'); }
   }

@@ -8,4 +8,5 @@ https://sorafjah.github.io/mytenki/
 - 場所の検索：国土地理院の住所検索、Open-Meteo Geocoding
 - 登録した場所・設定・記録は端末の中（localStorage）だけに保存
 - 気圧の下がり方の段階（12時間で3〜18hPa）と服装の区切りは、このアプリのめやす
+- 花粉の「気をつけ度」は、地域ごとの時期と天気（気温・風・雨）から出すめやす。実測や予報のデータではない
 - 計算は `js/logic.js`、画面は `js/app.js`。確認は `node --test tests/*.mjs`

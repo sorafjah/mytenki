@@ -146,6 +146,79 @@ export function wbgt(ta, rh, sr, ws) {
 }
 export const heatName = w => (w >= 31 ? '危険' : w >= 28 ? '厳重警戒' : w >= 25 ? '警戒' : null);
 
+/* ---------- 花粉 ---------- */
+// 飛んでいる量の実測や予報ではなく、時期と天気から出す「このアプリのめやす」。
+// 時期は [飛びはじめ, 多い時期のはじめ, 多い時期のおわり, おわり]（月日）
+export const POLLEN = {
+  sugi: { name: 'スギ・ヒノキ', tree: true, season: { kyushu: ['01-25', '02-20', '04-10', '05-05'], main: ['02-01', '02-25', '04-15', '05-15'], tohoku: ['02-15', '03-10', '04-30', '05-25'] } },
+  kaba: { name: 'シラカバ', tree: true, season: { hokkaido: ['04-15', '05-01', '05-31', '06-20'] } },
+  ine: { name: 'イネ科', tree: false, season: { kyushu: ['04-10', '05-01', '06-15', '07-15'], main: ['04-20', '05-10', '06-20', '07-15'], tohoku: ['05-10', '05-25', '07-10', '08-10'], hokkaido: ['05-25', '06-10', '07-20', '08-31'] } },
+  kiku: { name: 'ブタクサ・ヨモギ', tree: false, season: { kyushu: ['08-20', '09-10', '10-10', '10-31'], main: ['08-10', '09-01', '09-30', '10-20'], tohoku: ['08-05', '08-20', '09-20', '10-10'], hokkaido: ['08-01', '08-15', '09-10', '09-30'] } },
+};
+export const POLLEN_NAME = ['', '少し気をつける', '気をつける', 'しっかり対策'];
+export const POLLEN_TIP = ['', '敏感な人はマスクがあると安心', 'マスクをしていくと安心', 'マスクとめがねを。帰ったら服をはらって'];
+// 大まかな地域分け。沖縄・奄美と日本の外は対象にしない
+export function region({ lat, lon }) {
+  if (lat < 29 || lat > 45.6 || lon < 128 || lon > 146) return null;
+  if (lat >= 41.4) return 'hokkaido';
+  if (lat >= 37 && lon >= 138.5) return 'tohoku';
+  if (lat < 34 && lon < 132.1) return 'kyushu';
+  return 'main';
+}
+// 0:時期でない 1:はじめ・おわり 2:多い時期
+export function phase(type, reg, day) {
+  const s = POLLEN[type].season[reg], md = day.slice(5);
+  if (!s || md < s[0] || md > s[3]) return 0;
+  return md >= s[1] && md <= s[2] ? 2 : 1;
+}
+// その日の 6〜18時の天気
+function dayWeather(data, day) {
+  let max = null, wind = null, rain = 0, prob = 0;
+  for (let h = 6; h <= 18; h++) {
+    const t = at(data, 'temperature_2m', day, h), w = at(data, 'wind_speed_10m', day, h);
+    if (t !== null && (max === null || t > max)) max = t;
+    if (w !== null && (wind === null || w > wind)) wind = w;
+    rain += at(data, 'precipitation', day, h) || 0;
+    prob = Math.max(prob, at(data, 'precipitation_probability', day, h) || 0);
+  }
+  return { max, wind, rain, prob };
+}
+export function pollenLevel(type, reg, data, day) {
+  const ph = phase(type, reg, day);
+  if (!ph) return { lv: 0, why: [] };
+  const w = dayWeather(data, day);
+  if (w.max === null) return { lv: 0, why: [] };
+  const tree = POLLEN[type].tree, warm = tree ? (reg === 'tohoku' || reg === 'hokkaido' ? 12 : 15) : 25;
+  if (w.rain >= 2 || w.prob >= 70) return { lv: ph === 2 && tree ? 1 : 0, why: ['雨で飛びにくい'] };
+  const before = addDays(day, -1), y = dayWeather(data, before);
+  let night = 0;
+  for (let h = 19; h <= 29; h++) night += at(data, 'precipitation', before, h) || 0;
+  const why = [];
+  if (w.max >= warm) why.push('暖かい');
+  if (w.wind !== null && w.wind >= 5) why.push('風が強い');
+  if (y.rain + night >= 1 && w.rain < 0.5) why.push('雨のあと');
+  // 草の花粉は遠くまで飛ばないので、木より1段ひかえめにする
+  let lv = tree ? (ph === 2 ? (why.length ? 3 : 2) : (why.length >= 2 ? 2 : 1)) : (ph === 2 && why.length ? 2 : 1);
+  if (tree && w.max < (warm - 7)) { lv -= 1; why.push('寒くて飛びにくい'); }
+  return { lv, why };
+}
+// 行く場所すべてを見て、いちばん注意がいるものを返す
+export function pollen(places, locs, datas, day, types) {
+  let best = null;
+  for (const loc of locs) {
+    const reg = places[loc] && region(places[loc]);
+    if (!reg) continue;
+    for (const type of Object.keys(POLLEN)) {
+      if (!types[type]) continue;
+      const r = pollenLevel(type, reg, datas[loc], day);
+      if (!r.lv) continue;
+      if (!best || r.lv > best.lv) best = { ...r, loc, names: [POLLEN[type].name] };
+      else if (r.lv === best.lv && !best.names.includes(POLLEN[type].name)) best.names.push(POLLEN[type].name);
+    }
+  }
+  return best;
+}
+
 /* ---------- 服装 ---------- */
 export function wear(feel) {
   if (feel < 4) return '冬のコートに手袋やマフラー';
@@ -212,6 +285,11 @@ export function analyze(set, datas, day, cfg) {
   }
   out.ice = wet >= 0.5 && cold <= 0;
 
+  if (cfg.show.kafun) {
+    const p = pollen(set.places, [...new Set(pts.map(p => p.loc))], datas, day, cfg.kinds);
+    if (p && p.lv >= cfg.kafunMin) out.pollen = p;
+  }
+
   /* ひとこと */
   const say = (k, text) => out.msgs.push({ k, text });
   const known = trips.filter(t => t.rain !== null);
@@ -234,6 +312,7 @@ export function analyze(set, datas, day, cfg) {
 
   if (cfg.show.yday && out.yday?.over) say('yday', `前の日の同じ時刻より${Math.abs(out.yday.v)}℃${out.yday.v < 0 ? '低い' : '高い'}（${hm(out.yday.p.min)}ごろ）`);
   if (cfg.show.press && out.press?.lv >= 1) say('press', `気圧が${out.press.name}（${out.press.h}時ごろまでに${out.press.d.toFixed(0)}hPa）`);
+  if (out.pollen) say('pollen', `花粉（${out.pollen.names.join('・')}）${['', 'に少し気をつけて', 'に気をつけて', 'が多そう'][out.pollen.lv]}`);
   if (cfg.show.ice && out.ice) say('ice', '朝は道がこおっているかもしれません');
   if (cfg.show.heat && out.heat?.name) say('heat', `熱中症に注意（暑さ指数${Math.floor(out.heat.v)}・${out.heat.name}）`);
   if (cfg.show.uv && out.uv?.v >= 5.5) say('uv', `紫外線が強い（${out.uv.h}時ごろ、指数${r0(out.uv.v)}）`);

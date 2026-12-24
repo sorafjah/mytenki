@@ -84,3 +84,36 @@ test('記録のまとめは5日ずつたまってから', () => {
   delete log.b0;
   assert.equal(L.insight(log).ready, false);
 });
+const pcfg = { ...cfg, show: { ...cfg.show, kafun: 1 }, kafunMin: 1, kinds: { sugi: 1, kaba: 1, ine: 0, kiku: 0 } };
+const tokyo = { lat: 35.68, lon: 139.77 };
+test('花粉：時期と地域', () => {
+  assert.equal(L.region(tokyo), 'main');
+  assert.equal(L.region({ lat: 43.06, lon: 141.35 }), 'hokkaido');
+  assert.equal(L.region({ lat: 38.26, lon: 140.87 }), 'tohoku');
+  assert.equal(L.region({ lat: 33.59, lon: 130.4 }), 'kyushu');
+  assert.equal(L.region({ lat: 26.2, lon: 127.7 }), null);
+  assert.equal(L.phase('sugi', 'main', '2026-12-24'), 0);
+  assert.equal(L.phase('sugi', 'main', '2027-02-10'), 1);
+  assert.equal(L.phase('sugi', 'main', '2027-03-10'), 2);
+  assert.equal(L.phase('sugi', 'hokkaido', '2027-03-10'), 0);
+});
+test('花粉：天気で段階が変わる', () => {
+  const lv = fn => L.pollenLevel('sugi', 'main', fake(fn), '2026-12-24');
+  assert.equal(lv(() => ({})).lv, 0); // 時期でなければ出さない
+  const d = (fn, day = '2027-03-10') => {
+    const raw = fake(fn);
+    raw.idx = new Map([...raw.idx].map(([k, i]) => [L.addDays(k.slice(0, 10), L.dayGap(D, day)) + k.slice(10), i]));
+    return L.pollenLevel('sugi', 'main', raw, day).lv;
+  };
+  assert.equal(d(() => ({})), 2);
+  assert.equal(d(() => ({ temperature_2m: 18 })), 3);
+  assert.equal(d(() => ({ temperature_2m: 5 })), 1);
+  assert.equal(d(h => (h >= 0 ? { precipitation: 1 } : {})), 1);
+  assert.equal(d(h => (h < 0 ? { precipitation: 1 } : {})), 3);
+});
+test('花粉：時期でない日は画面にもひとことにも出ない', () => {
+  const d = fake(() => ({}));
+  const A = L.analyze({ ...set, places: [tokyo, tokyo] }, [d, d], D, pcfg);
+  assert.equal(A.pollen, undefined);
+  assert.ok(!A.msgs.some(m => m.k === 'pollen'));
+});
