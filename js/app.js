@@ -386,13 +386,13 @@ document.addEventListener('change', async e => {
   }
 });
 document.addEventListener('submit', e => { if (e.target.dataset.f === 'find') { e.preventDefault(); find($('#q').value); $('#q')?.blur(); } });
-addEventListener('resize', () => { clearTimeout(draw.t); draw.t = setTimeout(() => { if (wx && cur() && !document.activeElement?.closest?.('.road')) ribbon(L.analyze(cur(), wx.d, day, S.cfg)); }, 100); });
+// 幅や文字の大きさが変わったら、帯をつなぎ直す
+new ResizeObserver(() => { if (wx && cur()) ribbon(L.analyze(cur(), wx.d, day, S.cfg)); }).observe($('#app'));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (openedOn !== today()) { openedOn = today(); day = openedOn; } // 日付が変わっていたら今日に戻す
   if (cur()) load();
 });
-document.fonts?.ready.then(() => dispatchEvent(new Event('resize')));
 
 if (S.sets.length) load(); else draw();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
