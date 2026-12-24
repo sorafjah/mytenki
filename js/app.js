@@ -304,6 +304,8 @@ async function find(q) {
       const pref = PREF[parseInt(String(f.properties.addressCode || '').padStart(5, '0').slice(0, 2), 10) - 1];
       out.push({ name, lat, lon, sub: PREF.some(p => name.startsWith(p)) ? '住所' : pref || '', w: score(name) });
     }
+    const seen = new Set(); // 同じ駅が路線ごとに出てくるのをまとめる
+    for (let i = 0; i < out.length; i++) { const k = `${out[i].name}|${out[i].sub}|${out[i].lat.toFixed(1)}|${out[i].lon.toFixed(1)}`; if (seen.has(k)) out.splice(i--, 1); else seen.add(k); }
     out.sort((a, b) => a.w - b.w); out.length = Math.min(out.length, 20);
   }
   if (world.status === 'fulfilled') for (const r of world.value.results || []) if (r.country_code !== 'JP') out.push({ name: r.name, lat: r.latitude, lon: r.longitude, sub: [r.country, r.admin1].filter(Boolean).join(' ') });
