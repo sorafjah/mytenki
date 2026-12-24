@@ -179,7 +179,7 @@ function pressBox(A) {
   const mn = Math.min(...ln.map(q => q.p)), mx = Math.max(...ln.map(q => q.p)), mid = (mn + mx) / 2, half = Math.max((mx - mn) / 2, 5);
   const X = h => L0 + (h + 6) / 36 * (R - L0), Y = p => B - (p - (mid - half)) / (2 * half) * (B - T);
   let wash = '';
-  for (const q of ln) if (q.lv > 0) wash += `<rect x="${X(q.h - .5)}" y="${T - 8}" width="${X(1) - X(0) + .4}" height="${B - T + 16}" fill="var(--press-wash)"/>`;
+  for (const q of ln) if (q.lv > 0 && q.h >= 0 && q.h <= 24) wash += `<rect x="${X(q.h - .5)}" y="${T - 8}" width="${X(1) - X(0) + .4}" height="${B - T + 16}" fill="var(--press-wash)"/>`;
   const pk = ln.find(q => q.h === pr.h), hiP = ln.filter(q => q.h <= pr.h && q.h >= pr.h - 12).reduce((a, b) => (b.p > a.p ? b : a));
   const lab = (q, dy) => `<circle cx="${X(q.h)}" cy="${Y(q.p)}" r="4" fill="var(--press)"/><text x="${Math.min(Math.max(X(q.h), 22), W - 22)}" y="${Y(q.p) + dy}" text-anchor="middle" style="fill:var(--ink)">${q.p.toFixed(0)}</text>`;
   return `<section class="b"><h2>気圧の下がり方のめやす</h2><p class="big p${pr.lv}">${pr.name}</p>

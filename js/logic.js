@@ -222,7 +222,10 @@ export function analyze(set, datas, day, cfg) {
     const body = both ? `行きも帰りも${desc(wetTrips[0])}` : wetTrips.map(t => `${t.name}は${desc(t)}`).join('、');
     const sure = wetTrips.some(t => t.rain >= 2);
     say('rain', `${body}。${sure ? '傘がいります' : '折りたたみ傘があると安心'}`);
-  } else if (known.length === trips.length) say('dry', '傘はいりません');
+  } else if (known.length === trips.length) {
+    const p = Math.max(...known.map(t => t.w.prob || 0));
+    say('dry', p >= 30 ? `傘はなくてもよさそう（雨${p}%）` : '傘はいりません');
+  }
 
   const cold1 = ok.reduce((a, b) => (b.me.feel < a.me.feel ? b : a)), warm1 = ok.reduce((a, b) => (b.me.feel > a.me.feel ? b : a));
   const w0 = wear(cold1.me.feel), w1 = wear(warm1.me.feel);
